@@ -1,0 +1,54 @@
+name: Build and publish (pickup)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One run at a time: the release is deleted and recreated on every run.
+concurrency:
+  group: pickup-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish single-file executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for rid in win-x64 win-arm64; do
+            dotnet publish TR3PickupInjector.csproj -c Release -r "$rid" --self-contained true \
+              -p:PublishSingleFile=true \
+              -p:IncludeNativeLibrariesForSelfExtract=true \
+              -p:EnableCompressionInSingleFile=true \
+              -p:DebugType=none -p:DebugSymbols=false \
+              -o "out/$rid"
+            # Keep only the exe in the zip.
+            (cd "out/$rid" && zip -j "../../dist/TR3PickupInjector-$rid.zip" TR3PickupInjector.exe)
+          done
+          ls -l dist
+
+      - name: Publish to the "pickup" release (overwrite)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Delete the previous release and its tag, then recreate both on the current commit.
+          gh release delete pickup --cleanup-tag --yes || true
+          gh release create pickup dist/*.zip \
+            --target "$GITHUB_SHA" \
+            --title "pickup" \
+            --notes "Automated build of ${GITHUB_SHA::7}. Single-file self-contained exe (win-x64, win-arm64)."
