@@ -2,7 +2,7 @@
 obj/
 ref/
 *.bak
-
+.vs/
 publish/
 dist/
 out/
